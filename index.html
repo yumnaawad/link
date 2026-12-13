@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>تصويت مسابقة العروض التقديمية</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Cairo', 'sans-serif'],
+                        heading: ['Cairo', 'sans-serif']
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        body {
+            background: #f8fafc;
+            color: #0f172a;
+        }
+        .score-btn.active {
+            background-color: #2563eb;
+            color: #ffffff;
+            border-color: #2563eb;
+            transform: scale(1.04);
+            box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.45);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- شريط الإشعارات -->
+    <div id="toast-box" class="fixed bottom-5 left-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- نافذة رمز دخول المنظم -->
+    <div id="pin-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+            <div class="text-center space-y-1">
+                <h2 class="text-xl font-extrabold text-slate-900">دخول لوحة المنظم</h2>
+                <p class="text-sm text-slate-500">أدخل الرمز السري لعرض الأصوات والنتائج</p>
+            </div>
+            <input id="admin-pin-input" type="password" maxlength="8" placeholder="الرمز السري (الافتراضي: 1234)"
+                   class="w-full px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:outline-none text-center font-bold tracking-widest text-lg">
+            <div class="flex gap-2 pt-1">
+                <button type="button" onclick="closePinModal()" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition">إلغاء</button>
+                <button type="button" onclick="verifyAdminPin()" class="flex-1 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm transition">دخول</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- الترويسة -->
+    <header class="bg-white border-b border-slate-200/80 sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h1 class="text-xl sm:text-2xl font-black text-slate-900">مسابقة العروض التقديمية</h1>
+                <div class="flex flex-wrap items-center gap-2 mt-0.5 text-xs font-bold">
+                    <span id="voting-status-pill" class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">التصويت مفتوح</span>
+                    <span id="sync-status-text" class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700">جاري الربط السحابي...</span>
+                    <span id="room-code-badge" class="text-slate-400">غرفة: 2026-VOTE</span>
+                    <button type="button" onclick="copyShareLink()" class="px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition">نسخ رابط الغرفة</button>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button id="btn-voter-view" type="button" onclick="switchView('voter')"
+                        class="px-4 py-2.5 rounded-xl text-sm font-extrabold bg-blue-600 text-white transition">
+                    واجهة المصوّت
+                </button>
+                <button id="btn-admin-view" type="button" onclick="openAdminOrPin()"
+                        class="px-4 py-2.5 rounded-xl text-sm font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-800 transition">
+                    لوحة المنظم
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- المحتوى الرئيسي -->
+    <main class="flex-grow max-w-6xl w-full mx-auto px-4 py-6 sm:py-8">
+
+        <!-- واجهة المصوّت -->
+        <section id="view-voter" class="space-y-6">
+            <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-xs border border-slate-200/70 space-y-6">
+                <div class="border-b border-slate-100 pb-4">
+                    <h2 class="text-xl font-extrabold text-slate-900">بطاقة التصويت للمشاريع السبعة</h2>
+                    <p class="text-sm text-slate-500 mt-1">اختر رقماً واحداً فقط (<span class="font-bold text-blue-600">1</span> أو <span class="font-bold text-blue-600">2</span> أو <span class="font-bold text-blue-600">3</span>) لكل مشروع ثم أرسل صوتك.</p>
+                </div>
+
+                <!-- رسالة عند إغلاق التصويت -->
+                <div id="voting-closed-banner" class="hidden p-5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 font-bold text-center">
+                    قام المنظم بإغلاق التصويت حالياً. لا يمكن إرسال أصوات جديدة أو تعديلها.
+                </div>
+
+                <form id="voter-form" onsubmit="handleVoteSubmit(event)" class="space-y-6">
+                    <div>
+                        <label for="voter-name-input" class="block text-sm font-extrabold text-slate-700 mb-2">اسم المصوّت أو رقم الجهاز</label>
+                        <input id="voter-name-input" type="text" required placeholder="مثال: مصوّت 1 أو الاسم"
+                               class="w-full sm:w-96 px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:outline-none font-bold text-slate-800">
+                    </div>
+
+                    <!-- قائمة المشاريع السبعة -->
+                    <div id="projects-voting-list" class="space-y-3"></div>
+
+                    <div class="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-slate-100">
+                        <p id="voter-feedback-msg" class="text-sm font-bold text-emerald-700"></p>
+                        <button id="submit-vote-btn" type="submit"
+                                class="px-8 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-base shadow-md shadow-emerald-200 transition">
+                            إرسال التصويت
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <!-- لوحة المنظم -->
+        <section id="view-admin" class="hidden space-y-6">
+            <!-- شريط أدوات المنظم -->
+            <div class="bg-white rounded-3xl p-5 shadow-xs border border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="toggleVotingOpen()" id="toggle-voting-btn"
+                            class="px-4 py-2.5 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-600 text-white transition">
+                        إغلاق التصويت
+                    </button>
+                    <button type="button" onclick="toggleSuspenseMode()" id="toggle-suspense-btn"
+                            class="px-4 py-2.5 rounded-xl text-sm font-extrabold bg-purple-600 hover:bg-purple-700 text-white transition">
+                        إخفاء النتائج للتشويق
+                    </button>
+                    <button type="button" onclick="celebrateWinners()"
+                            class="px-4 py-2.5 rounded-xl text-sm font-extrabold bg-amber-100 hover:bg-amber-200 text-amber-800 transition">
+                        احتفال
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="syncNowFromCloud()"
+                            class="px-4 py-2.5 rounded-xl text-sm font-extrabold bg-blue-50 hover:bg-blue-100 text-blue-700 transition">
+                        تحديث الآن
+                    </button>
+                    <button type="button" onclick="resetAllVotes()"
+                            class="px-4 py-2.5 rounded-xl text-sm font-extrabold bg-rose-50 hover:bg-rose-100 text-rose-700 transition">
+                        تصفير الأصوات
+                    </button>
+                    <button type="button" onclick="lockAdminSession()"
+                            class="px-4 py-2.5 rounded-xl text-sm font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+                        خروج من لوحة المنظم
+                    </button>
+                </div>
+            </div>
+
+            <!-- ستار التشويق -->
+            <div id="suspense-banner" class="hidden bg-gradient-to-br from-blue-700 via-indigo-700 to-purple-700 rounded-3xl p-10 text-center text-white shadow-lg space-y-4">
+                <h2 class="text-2xl sm:text-3xl font-black">النتائج جاهزة للإعلان!</h2>
+                <p class="text-blue-100 text-sm sm:text-base">تم تجميع الأصوات وحساب المراكز الثلاثة الأولى تلقائياً.</p>
+                <button type="button" onclick="toggleSuspenseMode()"
+                        class="px-7 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base transition">
+                    كشف المراكز الثلاثة الأولى الآن
+                </button>
+            </div>
+
+            <!-- منصة التتويج للمراكز الثلاثة الأولى -->
+            <div id="podium-section" class="bg-white rounded-3xl p-6 sm:p-8 shadow-xs border border-slate-200/70 space-y-6">
+                <div class="text-center">
+                    <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-extrabold">النتيجة الفورية</span>
+                    <h2 class="text-2xl font-black text-slate-900 mt-2">المراكز الثلاثة الأولى</h2>
+                </div>
+                <div id="podium-cards" class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end max-w-4xl mx-auto pt-4"></div>
+            </div>
+
+            <!-- جدول ترتيب جميع المشاريع -->
+            <div class="bg-white rounded-3xl p-6 shadow-xs border border-slate-200/70 space-y-4">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-lg font-extrabold text-slate-900">ترتيب المشاريع السبعة ومجموع النقاط</h3>
+                    <span id="total-votes-badge" class="px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-extrabold">0 مصوّت</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-right border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-200 text-slate-500 text-xs sm:text-sm">
+                                <th class="py-3 px-3 font-extrabold">المركز</th>
+                                <th class="py-3 px-3 font-extrabold">المشروع</th>
+                                <th class="py-3 px-3 font-extrabold text-center">عدد الأصوات</th>
+                                <th class="py-3 px-3 font-extrabold text-center">مجموع النقاط</th>
+                            </tr>
+                        </thead>
+                        <tbody id="leaderboard-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- جدول تفصيلي بأصوات كل مصوّت -->
+            <div class="bg-white rounded-3xl p-6 shadow-xs border border-slate-200/70 space-y-4">
+                <h3 class="text-lg font-extrabold text-slate-900">سجل أصوات المصوّتين</h3>
+                <div class="overflow-x-auto">
+                    <table id="voters-detail-table" class="w-full text-right border-collapse text-xs sm:text-sm"></table>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // المشاريع السبعة المعتمدة بالترتيب المحدد
+        const PROJECTS = [
+            { id: 'p1', name: 'الرياضة' },
+            { id: 'p2', name: 'البرمجة' },
+            { id: 'p3', name: 'عالم البحار والمحيطات' },
+            { id: 'p4', name: 'طب الأسنان' },
+            { id: 'p5', name: 'الصحة النفسية' },
+            { id: 'p6', name: 'اسرار الحيوان' },
+            { id: 'p7', name: 'القراءة' }
+        ];
+
+        const STORAGE_KEY = 'seven_projects_live_vote_v1';
+        const CHANNEL_NAME = 'seven_projects_live_sync_channel';
+        const ADMIN_PIN = '1234';
+
+        // كود الغرفة السحابية المشتركة بين جميع الأجهزة الـ 20
+        const urlParams = new URLSearchParams(window.location.search);
+        const ROOM_CODE = (urlParams.get('room') || 'CONTEST-2026-LIVE').replace(/[^a-zA-Z0-9_-]/g, '');
+        const CLOUD_BUCKET_ID = 'seven_projects_vote_sync_' + ROOM_CODE;
+        // استخدام خدمة تخزين سحابية مفتوحة عبر الإنترنت لمزامنة الأجهزة المختلفة
+        const CLOUD_API_BASE = 'https://keyvalue.immanuel.co/api/KeyVal';
+        const CLOUD_KEY_PREFIX = 'a9x7k2m5';
+        const CLOUD_UPDATE_URL = `${CLOUD_API_BASE}/UpdateValue/${CLOUD_KEY_PREFIX}/${encodeURIComponent(CLOUD_BUCKET_ID)}`;
+        const CLOUD_GET_URL = `${CLOUD_API_BASE}/GetValue/${CLOUD_KEY_PREFIX}/${encodeURIComponent(CLOUD_BUCKET_ID)}`;
+
+        // توليد معرّف فريد لكل جهاز
+        function getDeviceId() {
+            let id = localStorage.getItem('contest_device_id_v1');
+            if (!id) {
+                id = 'dev_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now().toString(36);
+                localStorage.setItem('contest_device_id_v1', id);
+            }
+            return id;
+        }
+
+        const deviceId = getDeviceId();
+        const syncChannel = ('BroadcastChannel' in window) ? new BroadcastChannel(CHANNEL_NAME) : null;
+
+        function createInitialState() {
+            return {
+                isVotingOpen: true,
+                isResultsHidden: false,
+                lastUpdatedAt: 0,
+                votes: [] // { deviceId, voterName, scores: { p1: 1..3, ... }, updatedAt }
+            };
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    return {
+                        isVotingOpen: parsed.isVotingOpen !== undefined ? parsed.isVotingOpen : true,
+                        isResultsHidden: Boolean(parsed.isResultsHidden),
+                        lastUpdatedAt: Number(parsed.lastUpdatedAt) || 0,
+                        votes: Array.isArray(parsed.votes) ? parsed.votes : []
+                    };
+                }
+            } catch (err) {
+                console.error('خطأ في قراءة الحالة:', err);
+            }
+            return createInitialState();
+        }
+
+        let state = loadState();
+        let currentView = 'voter';
+        let isAdminUnlocked = false;
+        let currentSelections = {}; // { p1: 1|2|3 }
+        let isSavingToCloud = false;
+
+        function updateSyncBadge(text, mode = 'online') {
+            const badge = document.getElementById('sync-status-text');
+            if (!badge) return;
+            badge.textContent = text;
+            if (mode === 'online') {
+                badge.className = 'px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700';
+            } else if (mode === 'syncing') {
+                badge.className = 'px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700';
+            } else {
+                badge.className = 'px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800';
+            }
+        }
+
+        // دمج الأصوات من جهازين لتجنب ضياع أي صوت في حال تصويت جهازين في نفس الثانية
+        function mergeVotes(localVotes, remoteVotes) {
+            const map = new Map();
+            for (const v of (Array.isArray(localVotes) ? localVotes : [])) {
+                if (v && v.deviceId) map.set(v.deviceId, v);
+            }
+            for (const v of (Array.isArray(remoteVotes) ? remoteVotes : [])) {
+                if (v && v.deviceId) {
+                    const prev = map.get(v.deviceId);
+                    if (!prev || (v.submittedTs || 0) >= (prev.submittedTs || 0)) {
+                        map.set(v.deviceId, v);
+                    }
+                }
+            }
+            return Array.from(map.values());
+        }
+
+        // رفع الحالة إلى السحابة عبر الإنترنت
+        async function pushStateToCloud(targetState) {
+            isSavingToCloud = true;
+            updateSyncBadge('جاري إرسال التحديث للسحابة...', 'syncing');
+            try {
+                const payloadStr = JSON.stringify(targetState);
+                const res = await fetch(`${CLOUD_UPDATE_URL}/${encodeURIComponent(payloadStr)}`, {
+                    method: 'POST',
+                    cache: 'no-store'
+                });
+                if (!res.ok) {
+                    throw new Error('فشل التحديث السحابي');
+                }
+                updateSyncBadge('متصل ومزامن أونلاين', 'online');
+            } catch (err) {
+                console.warn('تعذر الرفع المباشر للسحابة، سيتم المحاولة تلقائياً:', err);
+                updateSyncBadge('مزامنة محلية + إعادة محاولة أونلاين', 'fallback');
+            } finally {
+                isSavingToCloud = false;
+            }
+        }
+
+        // جلب الحالة الأحدث من السحابة عبر الإنترنت
+        async function pullStateFromCloud(showNotice = false) {
+            if (isSavingToCloud) return;
+            try {
+                const res = await fetch(CLOUD_GET_URL, { cache: 'no-store' });
+                if (!res.ok) {
+                    throw new Error('تعذر جلب البيانات السحابية');
+                }
+                let remoteRaw = await res.text();
+                // بعض واجهات KeyVal تعيد النص محاطاً بعلامتي اقتباس مزدوجة
+                if (remoteRaw.startsWith('"') && remoteRaw.endsWith('"')) {
+                    try {
+                        remoteRaw = JSON.parse(remoteRaw);
+                    } catch (_) {}
+                }
+
+                if (typeof remoteRaw === 'string' && remoteRaw.trim().startsWith('{')) {
+                    const remote = JSON.parse(remoteRaw);
+                    const remoteTs = Number(remote.lastUpdatedAt) || 0;
+                    const localTs = Number(state.lastUpdatedAt) || 0;
+
+                    if (remoteTs > localTs || (Array.isArray(remote.votes) && remote.votes.length !== state.votes.length)) {
+                        const isResetRemote = Array.isArray(remote.votes) && remote.votes.length === 0 && remoteTs > localTs;
+                        const mergedVotes = isResetRemote ? [] : mergeVotes(state.votes, remote.votes);
+
+                        state = {
+                            isVotingOpen: remote.isVotingOpen !== undefined ? Boolean(remote.isVotingOpen) : state.isVotingOpen,
+                            isResultsHidden: remote.isResultsHidden !== undefined ? Boolean(remote.isResultsHidden) : state.isResultsHidden,
+                            lastUpdatedAt: Math.max(remoteTs, localTs),
+                            votes: mergedVotes
+                        };
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+                        renderAll();
+                    }
+                    updateSyncBadge('متصل ومزامن أونلاين', 'online');
+                    if (showNotice) showToast('تمت مزامنة البيانات من السحابة');
+                }
+            } catch (err) {
+                updateSyncBadge('مزامنة محلية + إعادة محاولة أونلاين', 'fallback');
+                if (showNotice) showToast('تعذر الاتصال بالخادم السحابي حالياً', 'error');
+            }
+        }
+
+        function syncNowFromCloud() {
+            pullStateFromCloud(true);
+        }
+
+        function copyShareLink() {
+            const shareUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(ROOM_CODE)}`;
+            const tempInput = document.createElement('input');
+            tempInput.value = shareUrl;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            showToast('تم نسخ رابط الغرفة للمشاركة مع الأجهزة');
+        }
+
+        function saveAndBroadcast(updatedState) {
+            state = Object.assign({}, updatedState, {
+                lastUpdatedAt: Date.now()
+            });
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (err) {
+                console.error('خطأ في حفظ الحالة:', err);
+            }
+            if (syncChannel) {
+                syncChannel.postMessage({ type: 'STATE_SYNC', payload: state });
+            }
+            renderAll();
+            pushStateToCloud(state);
+        }
+
+        // استقبال التحديثات الفورية من النوافذ/الأجهزة المتزامنة
+        if (syncChannel) {
+            syncChannel.onmessage = (event) => {
+                if (event.data && event.data.type === 'STATE_SYNC' && event.data.payload) {
+                    state = event.data.payload;
+                    renderAll();
+                }
+            };
+        }
+
+        window.addEventListener('storage', (event) => {
+            if (event.key === STORAGE_KEY && event.newValue) {
+                try {
+                    state = JSON.parse(event.newValue);
+                    renderAll();
+                } catch (err) {
+                    console.error('خطأ في مزامنة التخزين:', err);
+                }
+            }
+        });
+
+        function showToast(msg, type = 'success') {
+            const box = document.getElementById('toast-box');
+            const el = document.createElement('div');
+            const palette = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                info: 'bg-blue-600 text-white'
+            };
+            el.className = `${palette[type] || palette.success} px-4 py-3 rounded-2xl shadow-lg text-sm font-bold transition-all`;
+            el.textContent = msg;
+            box.appendChild(el);
+            setTimeout(() => el.remove(), 2800);
+        }
+
+        // التنقل بين واجهة المصوّت ولوحة المنظم
+        function switchView(view) {
+            currentView = view;
+            const voterSec = document.getElementById('view-voter');
+            const adminSec = document.getElementById('view-admin');
+            const btnVoter = document.getElementById('btn-voter-view');
+            const btnAdmin = document.getElementById('btn-admin-view');
+
+            if (view === 'admin') {
+                voterSec.classList.add('hidden');
+                adminSec.classList.remove('hidden');
+                btnAdmin.className = 'px-4 py-2.5 rounded-xl text-sm font-extrabold bg-blue-600 text-white transition';
+                btnVoter.className = 'px-4 py-2.5 rounded-xl text-sm font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-800 transition';
+            } else {
+                adminSec.classList.add('hidden');
+                voterSec.classList.remove('hidden');
+                btnVoter.className = 'px-4 py-2.5 rounded-xl text-sm font-extrabold bg-blue-600 text-white transition';
+                btnAdmin.className = 'px-4 py-2.5 rounded-xl text-sm font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-800 transition';
+            }
+            renderAll();
+        }
+
+        function openAdminOrPin() {
+            if (isAdminUnlocked) {
+                switchView('admin');
+                return;
+            }
+            const modal = document.getElementById('pin-modal');
+            const input = document.getElementById('admin-pin-input');
+            input.value = '';
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => input.focus(), 50);
+        }
+
+        function closePinModal() {
+            const modal = document.getElementById('pin-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function verifyAdminPin() {
+            const val = document.getElementById('admin-pin-input').value.trim();
+            if (val === ADMIN_PIN) {
+                isAdminUnlocked = true;
+                closePinModal();
+                switchView('admin');
+                showToast('تم فتح لوحة المنظم');
+            } else {
+                showToast('الرمز السري غير صحيح', 'error');
+            }
+        }
+
+        function lockAdminSession() {
+            isAdminUnlocked = false;
+            switchView('voter');
+            showToast('تم الخروج من لوحة المنظم', 'info');
+        }
+
+        // تحميل صوت الجهاز الحالي إن وُجد لتعبئة اختياراته مسبقاً
+        function hydrateMyPreviousVote() {
+            const existing = state.votes.find(v => v.deviceId === deviceId);
+            if (existing) {
+                document.getElementById('voter-name-input').value = existing.voterName || '';
+                currentSelections = Object.assign({}, existing.scores || {});
+                document.getElementById('voter-feedback-msg').textContent = 'تم إرسال صوتك مسبقاً — يمكنك تعديله وإعادة إرساله ما دام التصويت مفتوحاً.';
+            } else {
+                currentSelections = {};
+                document.getElementById('voter-feedback-msg').textContent = '';
+            }
+        }
+
+        function renderProjectsList() {
+            const container = document.getElementById('projects-voting-list');
+            container.innerHTML = PROJECTS.map((proj, idx) => {
+                const chosen = currentSelections[proj.id] || null;
+                const disabledAttr = state.isVotingOpen ? '' : 'disabled';
+
+                const buttonsHtml = [1, 2, 3].map(num => {
+                    const activeClass = chosen === num ? 'active' : 'bg-white text-slate-700 border-slate-200 hover:border-blue-400';
+                    return `
+                        <button type="button" ${disabledAttr}
+                                onclick="selectProjectScore('${proj.id}', ${num})"
+                                class="score-btn w-12 h-12 rounded-2xl border-2 font-black text-lg transition ${activeClass}">
+                            ${num}
+                        </button>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="p-4 rounded-2xl bg-slate-50/90 border border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <span class="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 font-black text-sm flex items-center justify-center shrink-0">${idx + 1}</span>
+                            <span class="font-extrabold text-slate-900 text-base">${proj.name}</span>
+                        </div>
+                        <div class="flex items-center gap-2 justify-end">
+                            ${buttonsHtml}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function selectProjectScore(projectId, score) {
+            if (!state.isVotingOpen) return;
+            currentSelections[projectId] = score;
+            renderProjectsList();
+        }
+
+        function handleVoteSubmit(e) {
+            e.preventDefault();
+            if (!state.isVotingOpen) {
+                showToast('التصويت مغلق حالياً', 'error');
+                return;
+            }
+
+            const voterName = document.getElementById('voter-name-input').value.trim();
+            if (!voterName) {
+                showToast('يرجى إدخال اسم المصوّت', 'error');
+                return;
+            }
+
+            // التحقق من اختيار رقم (1 أو 2 أو 3) لجميع المشاريع السبعة
+            for (const proj of PROJECTS) {
+                const val = currentSelections[proj.id];
+                if (![1, 2, 3].includes(val)) {
+                    showToast(`يرجى اختيار 1 أو 2 أو 3 لمشروع: ${proj.name}`, 'error');
+                    return;
+                }
+            }
+
+            const nextVotes = state.votes.filter(v => v.deviceId !== deviceId);
+            nextVotes.push({
+                deviceId,
+                voterName,
+                scores: Object.assign({}, currentSelections),
+                submittedTs: Date.now(),
+                updatedAt: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
+            });
+
+            saveAndBroadcast({
+                isVotingOpen: state.isVotingOpen,
+                isResultsHidden: state.isResultsHidden,
+                votes: nextVotes
+            });
+
+            document.getElementById('voter-feedback-msg').textContent = 'تم إرسال صوتك بنجاح ووصل إلى المنظم.';
+            showToast('تم إرسال تصويتك بنجاح');
+        }
+
+        function computeLeaderboard() {
+            const totals = PROJECTS.map(proj => {
+                let sum = 0;
+                let count = 0;
+                for (const vote of state.votes) {
+                    const s = vote.scores && vote.scores[proj.id];
+                    if ([1, 2, 3].includes(s)) {
+                        sum += s;
+                        count += 1;
+                    }
+                }
+                return {
+                    id: proj.id,
+                    name: proj.name,
+                    totalScore: sum,
+                    votesCount: count
+                };
+            });
+
+            totals.sort((a, b) => b.totalScore - a.totalScore || b.votesCount - a.votesCount);
+            return totals;
+        }
+
+        function renderPodium(leaderboard) {
+            const container = document.getElementById('podium-cards');
+            const first = leaderboard[0] || null;
+            const second = leaderboard[1] || null;
+            const third = leaderboard[2] || null;
+
+            const cardTemplate = (item, rank, heightClass, bgClass, label) => {
+                if (!item) return `<div class="hidden md:block"></div>`;
+                return `
+                    <div class="flex flex-col items-center text-center ${rank === 1 ? 'order-1 md:order-2' : rank === 2 ? 'order-2 md:order-1' : 'order-3 md:order-3'}">
+                        <div class="mb-2">
+                            <div class="font-black text-lg text-slate-900">${item.name}</div>
+                            <div class="text-sm font-extrabold text-blue-700">${item.totalScore} نقطة</div>
+                        </div>
+                        <div class="w-full ${heightClass} ${bgClass} rounded-t-3xl flex flex-col items-center justify-center p-4 border-t-4 border-slate-300/60">
+                            <span class="text-3xl font-black text-slate-800/30">${rank}</span>
+                            <span class="text-xs font-extrabold text-slate-700 mt-1">${label}</span>
+                        </div>
+                    </div>
+                `;
+            };
+
+            container.innerHTML = [
+                cardTemplate(second, 2, 'h-32', 'bg-slate-200/80', 'المركز الثاني'),
+                cardTemplate(first, 1, 'h-44', 'bg-amber-200/90', 'المركز الأول'),
+                cardTemplate(third, 3, 'h-24', 'bg-orange-200/80', 'المركز الثالث')
+            ].join('');
+        }
+
+        function renderAdminTables(leaderboard) {
+            document.getElementById('total-votes-badge').textContent = `${state.votes.length} مصوّت`;
+
+            const tbody = document.getElementById('leaderboard-tbody');
+            tbody.innerHTML = leaderboard.map((row, index) => {
+                const rank = index + 1;
+                const badge = rank === 1 ? '🥇 1' : rank === 2 ? '🥈 2' : rank === 3 ? '🥉 3' : `${rank}`;
+                return `
+                    <tr class="${rank <= 3 ? 'bg-amber-50/40 font-bold' : ''}">
+                        <td class="py-3 px-3">${badge}</td>
+                        <td class="py-3 px-3 text-slate-900">${row.name}</td>
+                        <td class="py-3 px-3 text-center text-slate-600">${row.votesCount}</td>
+                        <td class="py-3 px-3 text-center font-black text-blue-700">${row.totalScore}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            const detailTable = document.getElementById('voters-detail-table');
+            if (state.votes.length === 0) {
+                detailTable.innerHTML = `<tbody><tr><td class="py-6 text-center text-slate-400">لا توجد أصوات مسجلة حتى الآن.</td></tr></tbody>`;
+                return;
+            }
+
+            const headerCols = [
+                '<th class="py-2.5 px-2 font-extrabold">المصوّت</th>',
+                ...PROJECTS.map(p => `<th class="py-2.5 px-2 font-extrabold text-center">${p.name}</th>`),
+                '<th class="py-2.5 px-2 font-extrabold text-center">الوقت</th>'
+            ].join('');
+
+            const bodyRows = state.votes.map(v => {
+                const scoreCells = PROJECTS.map(p => {
+                    const val = v.scores && v.scores[p.id] ? v.scores[p.id] : '-';
+                    return `<td class="py-2.5 px-2 text-center font-extrabold text-blue-700">${val}</td>`;
+                }).join('');
+                return `
+                    <tr class="border-t border-slate-100">
+                        <td class="py-2.5 px-2 font-bold text-slate-800">${v.voterName}</td>
+                        ${scoreCells}
+                        <td class="py-2.5 px-2 text-center text-slate-400">${v.updatedAt || ''}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            detailTable.innerHTML = `<thead><tr class="border-b border-slate-200 text-slate-500">${headerCols}</tr></thead><tbody>${bodyRows}</tbody>`;
+        }
+
+        function toggleVotingOpen() {
+            saveAndBroadcast({
+                isVotingOpen: !state.isVotingOpen,
+                isResultsHidden: state.isResultsHidden,
+                votes: state.votes
+            });
+            showToast(state.isVotingOpen ? 'تم فتح التصويت' : 'تم إغلاق التصويت', 'info');
+        }
+
+        function toggleSuspenseMode() {
+            const nextHidden = !state.isResultsHidden;
+            saveAndBroadcast({
+                isVotingOpen: state.isVotingOpen,
+                isResultsHidden: nextHidden,
+                votes: state.votes
+            });
+            if (!nextHidden) {
+                celebrateWinners();
+            }
+        }
+
+        function celebrateWinners() {
+            if (typeof confetti === 'function') {
+                confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+            }
+        }
+
+        function resetAllVotes() {
+            saveAndBroadcast({
+                isVotingOpen: state.isVotingOpen,
+                isResultsHidden: state.isResultsHidden,
+                votes: []
+            });
+            currentSelections = {};
+            showToast('تم تصفير جميع الأصوات', 'info');
+        }
+
+        function renderAll() {
+            const statusPill = document.getElementById('voting-status-pill');
+            const closedBanner = document.getElementById('voting-closed-banner');
+            const submitBtn = document.getElementById('submit-vote-btn');
+            const toggleVoteBtn = document.getElementById('toggle-voting-btn');
+
+            if (state.isVotingOpen) {
+                statusPill.textContent = 'التصويت مفتوح';
+                statusPill.className = 'px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+                closedBanner.classList.add('hidden');
+                submitBtn.disabled = false;
+                submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                toggleVoteBtn.textContent = 'إغلاق التصويت';
+            } else {
+                statusPill.textContent = 'التصويت مغلق';
+                statusPill.className = 'px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700';
+                closedBanner.classList.remove('hidden');
+                submitBtn.disabled = true;
+                submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                toggleVoteBtn.textContent = 'فتح التصويت';
+            }
+
+            const roomBadge = document.getElementById('room-code-badge');
+            if (roomBadge) {
+                roomBadge.textContent = `غرفة: ${ROOM_CODE}`;
+            }
+
+            hydrateMyPreviousVote();
+            renderProjectsList();
+
+            const suspenseBanner = document.getElementById('suspense-banner');
+            const podiumSection = document.getElementById('podium-section');
+            const suspenseBtn = document.getElementById('toggle-suspense-btn');
+
+            if (state.isResultsHidden) {
+                suspenseBanner.classList.remove('hidden');
+                podiumSection.classList.add('hidden');
+                suspenseBtn.textContent = 'كشف النتائج الآن';
+            } else {
+                suspenseBanner.classList.add('hidden');
+                podiumSection.classList.remove('hidden');
+                suspenseBtn.textContent = 'إخفاء النتائج للتشويق';
+            }
+
+            const leaderboard = computeLeaderboard();
+            renderPodium(leaderboard);
+            renderAdminTables(leaderboard);
+        }
+
+        renderAll();
+        pullStateFromCloud(false);
+        // استطلاع تلقائي كل 3 ثوانٍ لمزامنة الأصوات والحالة بين جميع الأجهزة المتصلة
+        setInterval(() => {
+            pullStateFromCloud(false);
+        }, 3000);
+    </script>
+</body>
+</html>
