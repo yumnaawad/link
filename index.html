@@ -224,12 +224,9 @@
         // كود الغرفة السحابية المشتركة بين جميع الأجهزة الـ 20
         const urlParams = new URLSearchParams(window.location.search);
         const ROOM_CODE = (urlParams.get('room') || 'CONTEST-2026-LIVE').replace(/[^a-zA-Z0-9_-]/g, '');
-        const CLOUD_BUCKET_ID = 'seven_projects_vote_sync_' + ROOM_CODE;
-        // استخدام خدمة تخزين سحابية مفتوحة عبر الإنترنت لمزامنة الأجهزة المختلفة
-        const CLOUD_API_BASE = 'https://keyvalue.immanuel.co/api/KeyVal';
-        const CLOUD_KEY_PREFIX = 'a9x7k2m5';
-        const CLOUD_UPDATE_URL = `${CLOUD_API_BASE}/UpdateValue/${CLOUD_KEY_PREFIX}/${encodeURIComponent(CLOUD_BUCKET_ID)}`;
-        const CLOUD_GET_URL = `${CLOUD_API_BASE}/GetValue/${CLOUD_KEY_PREFIX}/${encodeURIComponent(CLOUD_BUCKET_ID)}`;
+        const CLOUD_TOPIC = 'seven_projects_vote_room_' + ROOM_CODE.toLowerCase();
+        // استخدام قناة ntfy.sh العامة السريعة لنشر أحدث حالة للغرفة واسترجاعها بين الأجهزة المختلفة
+        const NTFY_BASE_URL = `https://ntfy.sh/${encodeURIComponent(CLOUD_TOPIC)}`;
 
         // توليد معرّف فريد لكل جهاز
         function getDeviceId() {
@@ -313,8 +310,9 @@
             updateSyncBadge('جاري إرسال التحديث للسحابة...', 'syncing');
             try {
                 const payloadStr = JSON.stringify(targetState);
-                const res = await fetch(`${CLOUD_UPDATE_URL}/${encodeURIComponent(payloadStr)}`, {
+                const res = await fetch(NTFY_BASE_URL, {
                     method: 'POST',
+                    body: payloadStr,
                     cache: 'no-store'
                 });
                 if (!res.ok) {
@@ -333,39 +331,53 @@
         async function pullStateFromCloud(showNotice = false) {
             if (isSavingToCloud) return;
             try {
-                const res = await fetch(CLOUD_GET_URL, { cache: 'no-store' });
+                const res = await fetch(`${NTFY_BASE_URL}/json?poll=1&since=all`, { cache: 'no-store' });
                 if (!res.ok) {
                     throw new Error('تعذر جلب البيانات السحابية');
                 }
-                let remoteRaw = await res.text();
-                // بعض واجهات KeyVal تعيد النص محاطاً بعلامتي اقتباس مزدوجة
-                if (remoteRaw.startsWith('"') && remoteRaw.endsWith('"')) {
+                const rawText = await res.text();
+                const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
+
+                let latestRemote = null;
+                let latestTs = Number(state.lastUpdatedAt) || 0;
+
+                for (const line of lines) {
                     try {
-                        remoteRaw = JSON.parse(remoteRaw);
-                    } catch (_) {}
+                        const envelope = JSON.parse(line);
+                        if (envelope && envelope.event === 'message' && typeof envelope.message === 'string') {
+                            const candidate = JSON.parse(envelope.message);
+                            const candidateTs = Number(candidate.lastUpdatedAt) || 0;
+                            if (candidateTs >= latestTs) {
+                                latestTs = candidateTs;
+                                latestRemote = candidate;
+                            }
+                        }
+                    } catch (_) {
+                        // تجاهل أي سطر غير مطابق لصيغة الحالة
+                    }
                 }
 
-                if (typeof remoteRaw === 'string' && remoteRaw.trim().startsWith('{')) {
-                    const remote = JSON.parse(remoteRaw);
-                    const remoteTs = Number(remote.lastUpdatedAt) || 0;
+                if (latestRemote) {
+                    const remoteTs = Number(latestRemote.lastUpdatedAt) || 0;
                     const localTs = Number(state.lastUpdatedAt) || 0;
 
-                    if (remoteTs > localTs || (Array.isArray(remote.votes) && remote.votes.length !== state.votes.length)) {
-                        const isResetRemote = Array.isArray(remote.votes) && remote.votes.length === 0 && remoteTs > localTs;
-                        const mergedVotes = isResetRemote ? [] : mergeVotes(state.votes, remote.votes);
+                    if (remoteTs > localTs || (Array.isArray(latestRemote.votes) && latestRemote.votes.length !== state.votes.length)) {
+                        const isResetRemote = Array.isArray(latestRemote.votes) && latestRemote.votes.length === 0 && remoteTs > localTs;
+                        const mergedVotes = isResetRemote ? [] : mergeVotes(state.votes, latestRemote.votes);
 
                         state = {
-                            isVotingOpen: remote.isVotingOpen !== undefined ? Boolean(remote.isVotingOpen) : state.isVotingOpen,
-                            isResultsHidden: remote.isResultsHidden !== undefined ? Boolean(remote.isResultsHidden) : state.isResultsHidden,
+                            isVotingOpen: latestRemote.isVotingOpen !== undefined ? Boolean(latestRemote.isVotingOpen) : state.isVotingOpen,
+                            isResultsHidden: latestRemote.isResultsHidden !== undefined ? Boolean(latestRemote.isResultsHidden) : state.isResultsHidden,
                             lastUpdatedAt: Math.max(remoteTs, localTs),
                             votes: mergedVotes
                         };
                         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
                         renderAll();
                     }
-                    updateSyncBadge('متصل ومزامن أونلاين', 'online');
-                    if (showNotice) showToast('تمت مزامنة البيانات من السحابة');
                 }
+
+                updateSyncBadge('متصل ومزامن أونلاين', 'online');
+                if (showNotice) showToast('تمت مزامنة البيانات من السحابة');
             } catch (err) {
                 updateSyncBadge('مزامنة محلية + إعادة محاولة أونلاين', 'fallback');
                 if (showNotice) showToast('تعذر الاتصال بالخادم السحابي حالياً', 'error');
